@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>부탁해 아이프리 카드 시뮬레이터</title>
+    <style>
+        body { font-family: 'Noto Sans KR', sans-serif; background-color: #fdf6f9; margin: 0; padding: 20px; text-align: center; color: #333; }
+        h1 { color: #ff6b9d; }
+        .controls { margin-bottom: 20px; }
+        button { background-color: #ff6b9d; color: white; border: none; padding: 10px 20px; border-radius: 20px; font-size: 16px; cursor: pointer; margin: 5px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        button:hover { background-color: #ff4785; }
+        #series-bar { background-color: white; border: 2px solid #ff6b9d; color: #ff6b9d; font-weight: bold; }
+        
+        .result-screen { display: flex; flex-wrap: wrap; justify-content: center; gap: 15px; margin-top: 20px; min-height: 200px; padding: 20px; background: white; border-radius: 15px; box-shadow: 0 4px 10px rgba(0,0,0,0.05); }
+        .card { width: 120px; height: 180px; border-radius: 10px; overflow: hidden; box-shadow: 0 4px 8px rgba(0,0,0,0.1); display: flex; flex-direction: column; background: #fff; animation: pop 0.3s ease-out; }
+        .card-image { width: 100%; height: 100%; object-fit: cover; }
+        @keyframes pop { 0% { transform: scale(0.8); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+        
+        .stars-4 { border: 3px solid #ff6b9d; box-shadow: 0 0 15px #ff6b9d; }
+        .stars-3 { border: 3px solid gold; box-shadow: 0 0 10px gold; }
+        .stars-2 { border: 3px solid silver; }
+        .stars-1 { border: 3px solid #cd7f32; }
+        
+        .modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); justify-content: center; align-items: center; z-index: 100; }
+        .modal-content { background: white; padding: 20px; border-radius: 15px; width: 90%; max-width: 500px; max-height: 80vh; overflow-y: auto; }
+        .close-btn { float: right; cursor: pointer; font-size: 20px; color: #999; }
+        
+        .series-item { padding: 15px; border-bottom: 1px solid #eee; cursor: pointer; }
+        .series-item:hover { background-color: #fff0f5; }
+        .series-item.active { color: #ff6b9d; font-weight: bold; }
+        
+        .inventory-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(80px, 1fr)); gap: 10px; margin-top: 15px; }
+        .inventory-item { width: 100%; aspect-ratio: 2/3; border-radius: 8px; overflow: hidden; border: 2px solid #ddd; }
+        .sort-tabs { display: flex; justify-content: center; gap: 10px; margin-bottom: 15px; }
+        .sort-btn { background: #eee; color: #333; padding: 5px 15px; border-radius: 15px; cursor: pointer; }
+        .sort-btn.active { background: #ff6b9d; color: white; }
+    </style>
+</head>
+<body>
+
+    <h1>부탁해 아이프리 카드 시뮬레이터 </h1>
+    
+    <div class="controls">
+        <button id="series-bar" onclick="openSeriesModal()">현재 뽑기: [부탁해 아이프리 1탄] ▼</button><br><br>
+        <button onclick="drawCard(1)">1장 뽑기</button>
+        <button onclick="drawCard(10)">10장 뽑기</button>
+        <button onclick="showInventory()">내 보관함</button>
+        <button onclick="showResetConfirm()" style="background-color: #999;">초기화</button>
+    </div>
+
+    <div class="result-screen" id="result-screen">
+        <p style="color: #999; width: 100%;">카드를 뽑아보세요!</p>
+    </div>
+
+    <!-- 시리즈 선택 모달 -->
+    <div class="modal" id="series-modal">
+        <div class="modal-content">
+            <span class="close-btn" onclick="closeModal('series-modal')">&times;</span>
+            <h2>시리즈 선택</h2>
+            <div id="series-list"></div>
+        </div>
+    </div>
+
+    <!-- 보관함 모달 -->
+    <div class="modal" id="inventory-modal">
+        <div class="modal-content" style="max-width: 800px;">
+            <span class="close-btn" onclick="closeModal('inventory-modal')">&times;</span>
+            <h2>내 보관함</h2>
+            <div class="sort-tabs">
+                <div class="sort-btn active" id="btn-sort-latest" onclick="renderInventory('latest')">최신순</div>
+                <div class="sort-btn" id="btn-sort-rarity" onclick="renderInventory('rarity')">레어도순</div>
+            </div>
+            <div class="inventory-grid" id="inventory-list"></div>
+        </div>
+    </div>
+
+    <!-- 초기화 확인 모달 -->
+    <div class="modal" id="reset-modal">
+        <div class="modal-content" style="text-align: center;">
+            <h2>정말 초기화하시겠습니까?</h2>
+            <p>보관함의 모든 카드가 삭제됩니다.</p>
+            <button onclick="executeReset()" style="background-color: #ff4785;">네, 초기화합니다</button>
+            <button onclick="closeModal('reset-modal')" style="background-color: #999;">취소</button>
+        </div>
+    </div>
+
+    <script>
+        const seriesNames = {
+            p1: "부탁해 아이프리 1탄", 
+            p2: "부탁해 아이프리 2탄", 
+            p3: "부탁해 아이프리 3탄",
+            p_sp: "부탁해 아이프리 스페셜 아이프리 카드", 
+            p_gummy: "부탁해 아이프리 컬렉션 구미", 
+            p_milfy: "부탁해 아이프리 밀피카드"
+        };
+        const seriesOrder = Object.keys(seriesNames);
+
+        // 노션 파일(js_data.txt)에서 추출한 데이터
+        const allNotionCards = [
+            { series: "p1", name: "すきすきハートバズリウム", stars: 4, image: "https://aipri.jp/card/img/oa1/OA1-001_O.webp" },
+            { series: "p1", name: "すきすきハートバズリウム", stars: 4, image: "https://aipri.jp/card/img/oa1/OA1-002_O.webp" },
+            { series: "p1", name: "ゆめゆめスターバズリウム", stars: 4, image: "https://aipri.jp/card/img/oa1/OA1-003_O.webp" },
+            { series: "p1", name: "ゆめゆめスターバズリウム", stars: 4, image: "https://aipri.jp/card/img/oa1/OA1-004_O.webp" },
+            { series: "p1", name: "ゆうじょうスイーツバズリウム", stars: 4, image: "https://aipri.jp/card/img/oa1/OA1-005_O.webp" },
+            { series: "p1", name: "トキメキトゥインクルピンク", stars: 4, image: "https://aipri.jp/card/img/oa1/OA1-006_O.webp" },
+            { series: "p1", name: "トキメキトゥインクルピンク", stars: 4, image: "https://aipri.jp/card/img/oa1/OA1-007_O.webp" },
+            { series: "p1", name: "トキメキトゥインクルブルー", stars: 4, image: "https://aipri.jp/card/img/oa1/OA1-008_O.webp" },
+            { series: "p1", name: "トキメキトゥインクルブルー", stars: 4, image: "https://aipri.jp/card/img/oa1/OA1-009_O.webp" },
+            { series: "p1", name: "リボンアイドルピンク", stars: 4, image: "https://aipri.jp/card/img/oa1/OA1-010_O.webp" },
+            { series: "p1", name: "アイスクリーム", stars: 3, image: "https://aipri.jp/card/img/oa1/OA1-037_O.webp" },
+            { series: "p1", name: "リボンアイドルブルー", stars: 4, image: "https://aipri.jp/card/img/oa1/OA1-011_O.webp" },
+            { series: "p1", name: "ひらめきたんていクラシック", stars: 3, image: "https://aipri.jp/card/img/oa1/OA1-038_O.webp" },
+            { series: "p1", name: "リボンアイドルグリーン", stars: 4, image: "https://aipri.jp/card/img/oa1/OA1-012_O.webp" },
+            { series: "p1", name: "ひらめきたんていクラシック", stars: 3, image: "https://aipri.jp/card/img/oa1/OA1-039_O.webp" },
+            { series: "p1", name: "ふわふわキャット", stars: 4, image: "https://aipri.jp/card/img/oa1/OA1-013_O.webp" },
+            { series: "p1", name: "ハニービー", stars: 3, image: "https://aipri.jp/card/img/oa1/OA1-040_O.webp" },
+            { series: "p1", name: "ふわふわキャット", stars: 4, image: "https://aipri.jp/card/img/oa1/OA1-014_O.webp" },
+            { series: "p1", name: "ハニービー", stars: 3, image: "https://aipri.jp/card/img/oa1/OA1-041_O.webp" },
+            { series: "p1", name: "ほしのゆうびんやさん", stars: 4, image: "https://aipri.jp/card/img/oa1/OA1-015_O.webp" },
+            { series: "p1", name: "パステルマカロンオレンジ", stars: 3, image: "https://aipri.jp/card/img/oa1/OA1-042_O.webp" },
+            { series: "p1", name: "ほしのゆうびんやさん", stars: 4, image: "https://aipri.jp/card/img/oa1/OA1-016_O.webp" },
+            { series: "p1", name: "パステルマカロンオレンジ", stars: 3, image: "https://aipri.jp/card/img/oa1/OA1-043_O.webp" },
+            { series: "p1", name: "ほしのゆうびんやさん", stars: 4, image: "https://aipri.jp/card/img/oa1/OA1-017_O.webp" },
+            { series: "p1", name: "しなこワールド", stars: 3, image: "https://aipri.jp/card/img/oa1/OA1-044_O.webp" },
+            { series: "p1", name: "ポップンマシュマロ", stars: 4, image: "https://aipri.jp/card/img/oa1/OA1-018_O.webp" },
+            { series: "p1", name: "しなこワールド", stars: 3, image: "https://aipri.jp/card/img/oa1/OA1-045_O.webp" },
+            { series: "p1", name: "ポップンマシュマロ", stars: 4, image: "https://aipri.jp/card/img/oa1/OA1-019_O.webp" },
+            { series: "p1", name: "おねがいちゅうがくせいふく", stars: 2, image: "https://aipri.jp/card/img/oa1/OA1-046_O.webp" },
+            { series: "p1", name: "ゆうじょうさくらツイン すきすきピンク", stars: 4, image: "https://aipri.jp/card/img/oa1/OA1-020_O.webp" },
+            { series: "p1", name: "おねがいちゅうがくせいふく", stars: 2, image: "https://aipri.jp/card/img/oa1/OA1-047_O.webp" },
+            { series: "p1", name: "ゆうじょうさくらツイン ゆめゆめブルー", stars: 4, image: "https://aipri.jp/card/img/oa1/OA1-021_O.webp" },
+            { series: "p1", name: "おねがいちゅうがくせいふく", stars: 2, image: "https://aipri.jp/card/img/oa1/OA1-048_O.webp" },
+            { series: "p1", name: "アイプリすきすき", stars: 3, image: "https://aipri.jp/card/img/oa1/OA1-022_O.webp" },
+            { series: "p1", name: "ガーリーニット", stars: 2, image: "https://aipri.jp/card/img/oa1/OA1-049_O.webp" },
+            { series: "p1", name: "アイプリすきすき", stars: 3, image: "https://aipri.jp/card/img/oa1/OA1-023_O.webp" },
+            { series: "p1", name: "ガーリーニットホワイト", stars: 2, image: "https://aipri.jp/card/img/oa1/OA1-050_O.webp" },
+            { series: "p1", name: "アイプリゆめゆめ", stars: 3, image: "https://aipri.jp/card/img/oa1/OA1-024_O.webp" },
+            { series: "p1", name: "ガーリーニットイエロー", stars: 2, image: "https://aipri.jp/card/img/oa1/OA1-051_O.webp" },
+            { series: "p1", name: "アイプリゆめゆめ", stars: 3, image: "https://aipri.jp/card/img/oa1/OA1-025_O.webp" },
+            { series: "p1", name: "チェックセットアップピンク", stars: 2, image: "https://aipri.jp/card/img/oa1/OA1-052_O.webp" },
+            { series: "p1", name: "アイプリゆうじょう", stars: 3, image: "https://aipri.jp/card/img/oa1/OA1-026_O.webp" },
+            { series: "p1", name: "チェックセットアップピンク", stars: 2, image: "https://aipri.jp/card/img/oa1/OA1-053_O.webp" },
+            { series: "p1", name: "ラブリーマーガレット", stars: 3, image: "https://aipri.jp/card/img/oa1/OA1-027_O.webp" },
+            { series: "p1", name: "ツートンジャケット", stars: 2, image: "https://aipri.jp/card/img/oa1/OA1-054_O.webp" },
+            { series: "p1", name: "ラブリーマーガレット", stars: 3, image: "https://aipri.jp/card/img/oa1/OA1-028_O.webp" },
+            { series: "p1", name: "バルーンフェスピンク", stars: 4, image: "https://aipri.jp/card/img/oa1/OA1M-001_O.webp" },
+            { series: "p1", name: "ラブリーマーガレット", stars: 3, image: "https://aipri.jp/card/img/oa1/OA1-029_O.webp" },
+            { series: "p1", name: "バルーンフェスブルー", stars: 4, image: "https://aipri.jp/card/img/oa1/OA1M-002_O.webp" },
+            { series: "p1", name: "やきたてクッキー", stars: 3, image: "https://aipri.jp/card/img/oa1/OA1-030_O.webp" },
+            { series: "p1", name: "バルーンフェスグリーン", stars: 4, image: "https://aipri.jp/card/img/oa1/OA1M-003_O.webp" },
+            { series: "p1", name: "やきたてクッキー", stars: 3, image: "https://aipri.jp/card/img/oa1/OA1-031_O.webp" },
+            { series: "p2", name: "ゆうきのフラワーバズリウム", stars: 4, image: "https://aipri.jp/card/img/oa2/OA2-001_O.webp" },
+            { series: "p1", name: "やきたてクッキーココア", stars: 3, image: "https://aipri.jp/card/img/oa1/OA1-032_O.webp" },
+            { series: "p2", name: "すきすきハートバズリウム", stars: 4, image: "https://aipri.jp/card/img/oa2/OA2-002_O.webp" },
+            { series: "p1", name: "メロンソーダ", stars: 3, image: "https://aipri.jp/card/img/oa1/OA1-033_O.webp" },
+            { series: "p2", name: "ゆめゆめスターバズリウム", stars: 4, image: "https://aipri.jp/card/img/oa2/OA2-003_O.webp" },
+            { series: "p1", name: "メロンソーダ", stars: 3, image: "https://aipri.jp/card/img/oa1/OA1-034_O.webp" },
+            { series: "p2", name: "ゆうじょうスイーツバズリウム", stars: 4, image: "https://aipri.jp/card/img/oa2/OA2-004_O.webp" },
+            { series: "p1", name: "メロンソーダ", stars: 3, image: "https://aipri.jp/card/img/oa1/OA1-035_O.webp" },
+            { series: "p2", name: "ビリーブマーチブルー", stars: 4, image: "https://aipri.jp/card/img/oa2/OA2-005_O.webp" },
+            { series: "p1", name: "アイスクリーム", stars: 3, image: "https://aipri.jp/card/img/oa1/OA1-036_O.webp" },
+            { series: "p2", name: "ビリーブマーチグリーン", stars: 4, image: "https://aipri.jp/card/img/oa2/OA2-006_O.webp" },
+            { series: "p2", name: "シールぺったんチアグリーン", stars: 4, image: "https://aipri.jp/card/img/oa2/OA2-007_O.webp" },
+            { series: "p2", name: "シールぺったんチアイエロー", stars: 4, image: "https://aipri.jp/card/img/oa2/OA2-008_O.webp" },
+            { series: "p2", name: "キャンディポップ", stars: 4, image: "https://aipri.jp/card/img/oa2/OA2-009_O.webp" },
+            { series: "p2", name: "キャンディポップ", stars: 4, image: "https://aipri.jp/card/img/oa2/OA2-010_O.webp" },
+            { series: "p2", name: "キャンディポップ", stars: 4, image: "https://aipri.jp/card/img/oa2/OA2-011_O.webp" },
+            { series: "p2", name: "キャンディポップ", stars: 4, image: "https://aipri.jp/card/img/oa2/OA2-012_O.webp" },
+            { series: "p2", name: "ゆめかわレインボー", stars: 4, image: "https://aipri.jp/card/img/oa2/OA2-013_O.webp" },
+            { series: "p2", name: "ゆめかわレインボー", stars: 4, image: "https://aipri.jp/card/img/oa2/OA2-014_O.webp" },
+            { series: "p2", name: "ゆめかわレインボー", stars: 4, image: "https://aipri.jp/card/img/oa2/OA2-015_O.webp" },
+            { series: "p2", name: "おねがいパティシエール ハローキティ", stars: 3, image: "https://aipri.jp/card/img/oa2/OA2-042_O.webp" },
+            { series: "p2", name: "リボンアイドルイエロー", stars: 4, image: "https://aipri.jp/card/img/oa2/OA2-016_O.webp" },
+            { series: "p2", name: "おねがいパティシエール シナモロール", stars: 3, image: "https://aipri.jp/card/img/oa2/OA2-043_O.webp" },
+            { series: "p2", name: "リボンアイドルピンク", stars: 4, image: "https://aipri.jp/card/img/oa2/OA2-017_O.webp" },
+            { series: "p2", name: "おねがいパティシエール けろけろけろっぴ", stars: 3, image: "https://aipri.jp/card/img/oa2/OA2-044_O.webp" },
+            { series: "p2", name: "ガーデンラビット", stars: 4, image: "https://aipri.jp/card/img/oa2/OA2-018_O.webp" },
+            { series: "p2", name: "おねがいパティシエール ポムポムプリン", stars: 3, image: "https://aipri.jp/card/img/oa2/OA2-045_O.webp" },
+            { series: "p2", name: "ガーデンラビット", stars: 4, image: "https://aipri.jp/card/img/oa2/OA2-019_O.webp" },
+            { series: "p2", name: "おねがいちゅうがくせいふく", stars: 2, image: "https://aipri.jp/card/img/oa2/OA2-046_O.webp" },
+            { series: "p2", name: "ガーデンラビット", stars: 4, image: "https://aipri.jp/card/img/oa2/OA2-020_O.webp" },
+            { series: "p2", name: "おねがいちゅうがくせいふく", stars: 2, image: "https://aipri.jp/card/img/oa2/OA2-047_O.webp" },
+            { series: "p2", name: "ガーデンラビット", stars: 4, image: "https://aipri.jp/card/img/oa2/OA2-021_O.webp" },
+            { series: "p2", name: "おねがいちゅうがくせいふく", stars: 2, image: "https://aipri.jp/card/img/oa2/OA2-048_O.webp" },
+            { series: "p2", name: "ハッピーバースデー！ピンク", stars: 4, image: "https://aipri.jp/card/img/oa2/OA2-022_O.webp" },
+            { series: "p2", name: "おねがいちゅうがくせいふく", stars: 2, image: "https://aipri.jp/card/img/oa2/OA2-049_O.webp" },
+            { series: "p2", name: "アイプリすきすき", stars: 3, image: "https://aipri.jp/card/img/oa2/OA2-023_O.webp" },
+            { series: "p2", name: "ワッペンデニム", stars: 2, image: "https://aipri.jp/card/img/oa2/OA2-050_O.webp" },
+            { series: "p2", name: "アイプリゆめゆめ", stars: 3, image: "https://aipri.jp/card/img/oa2/OA2-024_O.webp" },
+            { series: "p2", name: "ワッペンデニム", stars: 2, image: "https://aipri.jp/card/img/oa2/OA2-051_O.webp" },
+            { series: "p2", name: "アイプリゆうじょう", stars: 3, image: "https://aipri.jp/card/img/oa2/OA2-025_O.webp" },
+            { series: "p2", name: "ワッペンパーカー", stars: 2, image: "https://aipri.jp/card/img/oa2/OA2-052_O.webp" },
+            { series: "p2", name: "アイプリゆうき", stars: 3, image: "https://aipri.jp/card/img/oa2/OA2-026_O.webp" },
+            { series: "p2", name: "ワッペンパーカー", stars: 2, image: "https://aipri.jp/card/img/oa2/OA2-053_O.webp" },
+            { series: "p2", name: "たなばたおねがい", stars: 3, image: "https://aipri.jp/card/img/oa2/OA2-027_O.webp" },
+            { series: "p2", name: "フレッシュフラワーピンク", stars: 2, image: "https://aipri.jp/card/img/oa2/OA2-054_O.webp" },
+            { series: "p2", name: "たなばたおねがい", stars: 3, image: "https://aipri.jp/card/img/oa2/OA2-028_O.webp" },
+            { series: "p2", name: "チューリップビタミンイエロー", stars: 2, image: "https://aipri.jp/card/img/oa2/OA2-055_O.webp" },
+            { series: "p2", name: "たなばたおねがい", stars: 3, image: "https://aipri.jp/card/img/oa2/OA2-029_O.webp" },
+            { series: "p2", name: "レトロガールカナリア", stars: 2, image: "https://aipri.jp/card/img/oa2/OA2-056_O.webp" },
+            { series: "p2", name: "たなばたおねがい", stars: 3, image: "https://aipri.jp/card/img/oa2/OA2-030_O.webp" },
+            { series: "p2", name: "アクティブダンスイエロー", stars: 2, image: "https://aipri.jp/card/img/oa2/OA2-057_O.webp" },
+            { series: "p2", name: "ポッピンマーチピンク", stars: 3, image: "https://aipri.jp/card/img/oa2/OA2-031_O.webp" },
+            { series: "p2", name: "メルヘンフェスピンク", stars: 4, image: "https://aipri.jp/card/img/oa2/OA2M-001_O.webp" },
+            { series: "p2", name: "クラシックヴァイオリンブルー", stars: 3, image: "https://aipri.jp/card/img/oa2/OA2-032_O.webp" },
+            { series: "p2", name: "メルヘンフェスブルー", stars: 4, image: "https://aipri.jp/card/img/oa2/OA2M-002_O.webp" },
+            { series: "p2", name: "ふっくらパン", stars: 3, image: "https://aipri.jp/card/img/oa2/OA2-033_O.webp" },
+            { series: "p2", name: "メルヘンフェスグリーン", stars: 4, image: "https://aipri.jp/card/img/oa2/OA2M-003_O.webp" },
+            { series: "p2", name: "ふっくらパン", stars: 3, image: "https://aipri.jp/card/img/oa2/OA2-034_O.webp" },
+            { series: "p2", name: "メルヘンフェスイエロー", stars: 4, image: "https://aipri.jp/card/img/oa2/OA2M-004_O.webp" },
+            { series: "p2", name: "ふっくらパン", stars: 3, image: "https://aipri.jp/card/img/oa2/OA2-035_O.webp" },
+            { series: "p3", name: "じょうねつゴシックバズリウム", stars: 4, image: "https://aipri.jp/card/img/oa3/OA3-001_O.webp" },
+            { series: "p2", name: "あめぽつぽつパープル", stars: 3, image: "https://aipri.jp/card/img/oa2/OA2-036_O.webp" },
+            { series: "p3", name: "きぼうのクリスタルバズリウム", stars: 4, image: "https://aipri.jp/card/img/oa3/OA3-002_O.webp" },
+            { series: "p2", name: "あめぽつぽつパープル", stars: 3, image: "https://aipri.jp/card/img/oa2/OA2-037_O.webp" },
+            { series: "p3", name: "すきすきハートバズリウム", stars: 4, image: "https://aipri.jp/card/img/oa3/OA3-003_O.webp" },
+            { series: "p2", name: "ひまわりサマーレッド", stars: 3, image: "https://aipri.jp/card/img/oa2/OA2-038_O.webp" },
+            { series: "p3", name: "ゆうきのフラワーバズリウム", stars: 4, image: "https://aipri.jp/card/img/oa3/OA3-004_O.webp" },
+            { series: "p2", name: "ワンダーランドブルー", stars: 3, image: "https://aipri.jp/card/img/oa2/OA2-039_O.webp" },
+            { series: "p3", name: "エプロンブーケイエロー", stars: 4, image: "https://aipri.jp/card/img/oa3/OA3-005_O.webp" },
+            { series: "p2", name: "アメリカンダイナー", stars: 3, image: "https://aipri.jp/card/img/oa2/OA2-040_O.webp" },
+            { series: "p3", name: "エプロンブーケレッド", stars: 4, image: "https://aipri.jp/card/img/oa3/OA3-006_O.webp" },
+            { series: "p2", name: "アメリカンダイナー", stars: 3, image: "https://aipri.jp/card/img/oa2/OA2-041_O.webp" },
+            { series: "p3", name: "ゴシックフレアレッド", stars: 4, image: "https://aipri.jp/card/img/oa3/OA3-007_O.webp" },
+            { series: "p3", name: "ゴシックフレアパープル", stars: 4, image: "https://aipri.jp/card/img/oa3/OA3-008_O.webp" },
+            { series: "p3", name: "ジューシーサマーピンク", stars: 4, image: "https://aipri.jp/card/img/oa3/OA3-009_O.webp" },
+            { series: "p3", name: "ジューシーサマーブルー", stars: 4, image: "https://aipri.jp/card/img/oa3/OA3-010_O.webp" },
+            { series: "p3", name: "マジカルミラクル", stars: 4, image: "https://aipri.jp/card/img/oa3/OA3-011_O.webp" },
+            { series: "p3", name: "マジカルミラクルパープル", stars: 4, image: "https://aipri.jp/card/img/oa3/OA3-012_O.webp" },
+            { series: "p3", name: "ローズリボン", stars: 4, image: "https://aipri.jp/card/img/oa3/OA3-013_O.webp" },
+            { series: "p3", name: "ローズリボン", stars: 4, image: "https://aipri.jp/card/img/oa3/OA3-014_O.webp" },
+            { series: "p3", name: "うらないクォーツ", stars: 4, image: "https://aipri.jp/card/img/oa3/OA3-015_O.webp" },
+            { series: "p3", name: "うらないクォーツ", stars: 4, image: "https://aipri.jp/card/img/oa3/OA3-016_O.webp" },
+            { series: "p3", name: "たれぱんだ コーデ", stars: 3, image: "https://aipri.jp/card/img/oa3/OA3-043_O.webp" },
+            { series: "p3", name: "うらないクォーツ", stars: 4, image: "https://aipri.jp/card/img/oa3/OA3-017_O.webp" },
+            { series: "p3", name: "リラックマ コーデ", stars: 3, image: "https://aipri.jp/card/img/oa3/OA3-044_O.webp" },
+            { series: "p3", name: "スイートいちご", stars: 4, image: "https://aipri.jp/card/img/oa3/OA3-018_O.webp" },
+            { series: "p3", name: "リラックマ コーデ", stars: 3, image: "https://aipri.jp/card/img/oa3/OA3-045_O.webp" },
+            { series: "p3", name: "スイートいちご", stars: 4, image: "https://aipri.jp/card/img/oa3/OA3-019_O.webp" },
+            { series: "p3", name: "センチメンタルサーカス コーデ", stars: 3, image: "https://aipri.jp/card/img/oa3/OA3-046_O.webp" },
+            { series: "p3", name: "スイートいちご", stars: 4, image: "https://aipri.jp/card/img/oa3/OA3-020_O.webp" },
+            { series: "p3", name: "センチメンタルサーカス コーデ", stars: 3, image: "https://aipri.jp/card/img/oa3/OA3-047_O.webp" },
+            { series: "p3", name: "ほしのゆうびんやさんファンシー", stars: 4, image: "https://aipri.jp/card/img/oa3/OA3-021_O.webp" },
+            { series: "p3", name: "おねがいちゅうがくなつふく", stars: 2, image: "https://aipri.jp/card/img/oa3/OA3-048_O.webp" },
+            { series: "p3", name: "ほしのゆうびんやさんファンシー", stars: 4, image: "https://aipri.jp/card/img/oa3/OA3-022_O.webp" },
+            { series: "p3", name: "おねがいちゅうがくなつふく", stars: 2, image: "https://aipri.jp/card/img/oa3/OA3-049_O.webp" },
+            { series: "p3", name: "ハッピーバースデー！グリーン", stars: 4, image: "https://aipri.jp/card/img/oa3/OA3-023_O.webp" },
+            { series: "p3", name: "おねがいちゅうがくなつふく", stars: 2, image: "https://aipri.jp/card/img/oa3/OA3-050_O.webp" },
+            { series: "p3", name: "アイプリすきすき", stars: 3, image: "https://aipri.jp/card/img/oa3/OA3-024_O.webp" },
+            { series: "p3", name: "おねがいちゅうがくなつふく", stars: 2, image: "https://aipri.jp/card/img/oa3/OA3-051_O.webp" },
+            { series: "p3", name: "アイプリゆめゆめ", stars: 3, image: "https://aipri.jp/card/img/oa3/OA3-025_O.webp" },
+            { series: "p3", name: "ハイセンスがくえんなつふく", stars: 2, image: "https://aipri.jp/card/img/oa3/OA3-052_O.webp" },
+            { series: "p3", name: "アイプリゆうじょう", stars: 3, image: "https://aipri.jp/card/img/oa3/OA3-026_O.webp" },
+            { series: "p3", name: "ハイセンスがくえんなつふく", stars: 2, image: "https://aipri.jp/card/img/oa3/OA3-053_O.webp" },
+            { series: "p3", name: "アイプリゆうき", stars: 3, image: "https://aipri.jp/card/img/oa3/OA3-027_O.webp" },
+            { series: "p3", name: "ラブリーステージ", stars: 2, image: "https://aipri.jp/card/img/oa3/OA3-054_O.webp" },
+            { series: "p3", name: "アイプリじょうねつ", stars: 3, image: "https://aipri.jp/card/img/oa3/OA3-028_O.webp" },
+            { series: "p3", name: "ラブリーステージ", stars: 2, image: "https://aipri.jp/card/img/oa3/OA3-055_O.webp" },
+            { series: "p3", name: "アイプリきぼう", stars: 3, image: "https://aipri.jp/card/img/oa3/OA3-029_O.webp" },
+            { series: "p3", name: "げんきチェックテディベアブラウン", stars: 2, image: "https://aipri.jp/card/img/oa3/OA3-056_O.webp" },
+            { series: "p3", name: "イースターフリル", stars: 3, image: "https://aipri.jp/card/img/oa3/OA3-030_O.webp" },
+            { series: "p3", name: "ギンガムジャンパーグリーン", stars: 2, image: "https://aipri.jp/card/img/oa3/OA3-057_O.webp" },
+            { series: "p3", name: "イースターフリル", stars: 3, image: "https://aipri.jp/card/img/oa3/OA3-031_O.webp" },
+            { series: "p3", name: "グレースドットレッド", stars: 2, image: "https://aipri.jp/card/img/oa3/OA3-058_O.webp" },
+            { series: "p3", name: "イースターフリルピンク", stars: 3, image: "https://aipri.jp/card/img/oa3/OA3-032_O.webp" },
+            { series: "p3", name: "ショルダーフリルベリーぺリー", stars: 2, image: "https://aipri.jp/card/img/oa3/OA3-059_O.webp" },
+            { series: "p3", name: "イースターフリルピンク", stars: 3, image: "https://aipri.jp/card/img/oa3/OA3-033_O.webp" },
+            { series: "p_sp", name: "ゆめゆめスターバズリウムいのりピンク", stars: 4, image: "https://aipri.jp/card/img/special/OP-028_O.webp" },
+            { series: "p3", name: "フレッシュスポーティ", stars: 3, image: "https://aipri.jp/card/img/oa3/OA3-034_O.webp" },
+            { series: "p_sp", name: "すきすきハートバズリウムあおいブルー", stars: 4, image: "https://aipri.jp/card/img/special/OP-029_O.webp" },
+            { series: "p3", name: "フレッシュスポーティ", stars: 3, image: "https://aipri.jp/card/img/oa3/OA3-035_O.webp" },
+            { series: "p_sp", name: "ゆうきのフラワーバズリウムぐみグリーン", stars: 4, image: "https://aipri.jp/card/img/special/OP-030_O.webp" },
+            { series: "p3", name: "ミステリアスバタフライ", stars: 3, image: "https://aipri.jp/card/img/oa3/OA3-036_O.webp" },
+            { series: "p_sp", name: "ゆうじょうスイーツバズリウムおりびあイエロー", stars: 4, image: "https://aipri.jp/card/img/special/OP-031_O.webp" },
+            { series: "p3", name: "ミステリアスバタフライ", stars: 3, image: "https://aipri.jp/card/img/oa3/OA3-036_O.webp" },
+            { series: "p_sp", name: "ジューシーサマーパープル", stars: 1, image: "https://aipri.jp/card/img/special/OP-067_O.webp" },
+            { series: "p3", name: "クレッセントムーン", stars: 3, image: "https://aipri.jp/card/img/oa3/OA3-038_O.webp" },
+            { series: "p_sp", name: "ガーデンラビットのはらグリーン", stars: 1, image: "https://aipri.jp/card/img/special/OP-063_O.webp" },
+            { series: "p3", name: "クレッセントムーン", stars: 3, image: "https://aipri.jp/card/img/oa3/OA3-039_O.webp" },
+            { series: "p_sp", name: "ゴシックフレアピンク", stars: 4, image: "https://aipri.jp/card/img/special/OP-062_O.webp" },
+            { series: "p3", name: "ビーチマリン", stars: 3, image: "https://aipri.jp/card/img/oa3/OA3-040_O.webp" },
+            { series: "p_sp", name: "シールぺったんチアトゥインクル", stars: 1, image: "https://aipri.jp/card/img/special/OP-059_O.webp" },
+            { series: "p3", name: "ビーチマリンサンセット", stars: 3, image: "https://aipri.jp/card/img/oa3/OA3-041_O.webp" },
+            { series: "p_sp", name: "トキメキトゥインクルミックス", stars: 1, image: "https://aipri.jp/card/img/special/OP-050_O.webp" },
+            { series: "p3", name: "たれぱんだ コーデ", stars: 3, image: "https://aipri.jp/card/img/oa3/OA3-042_O.webp" },
+            { series: "p_sp", name: "きぼうのクリスタルバズリウム", stars: 1, image: "https://aipri.jp/card/img/special/OP-061_O.webp" },
+            { series: "p_sp", name: "ゆめゆめスターバズリウム", stars: 1, image: "https://aipri.jp/card/img/special/OP-060_O.webp" },
+            { series: "p_sp", name: "シールぺったんチアイエロー", stars: 1, image: "https://aipri.jp/card/img/special/OP-058_O.webp" },
+            { series: "p_sp", name: "シールぺったんチアグリーン", stars: 1, image: "https://aipri.jp/card/img/special/OP-057_O.webp" },
+            { series: "p_sp", name: "トキメキトゥインクルブルー", stars: 1, image: "https://aipri.jp/card/img/special/OP-056_O.webp" },
+            { series: "p_sp", name: "トキメキトゥインクルピンク", stars: 1, image: "https://aipri.jp/card/img/special/OP-055_O.webp" },
+            { series: "p_sp", name: "ふっくらパンチョコ", stars: 1, image: "https://aipri.jp/card/img/special/OP-027_O.webp" },
+            { series: "p_sp", name: "バルーンフェスいのりピンク", stars: 4, image: "https://aipri.jp/card/img/special/OP-052_O.webp" },
+            { series: "p_sp", name: "バルーンフェスイエロー", stars: 4, image: "https://aipri.jp/card/img/special/OP-051_O.webp" },
+            { series: "p_sp", name: "ゆめゆめスターバズリウム", stars: 1, image: "https://aipri.jp/card/img/special/OP-023_O.webp" },
+            { series: "p_gummy", name: "ゆうじょうスイーツバズリウムレッド", stars: 4, image: "https://aipri.jp/card/img/gumi/OG2-005_O.webp" },
+            { series: "p_sp", name: "たなばたおねがいミント", stars: 1, image: "https://aipri.jp/card/img/special/OP-026_O.webp" },
+            { series: "p_gummy", name: "ビーチマリンスカイ", stars: 3, image: "https://aipri.jp/card/img/gumi/OG2-006_O.webp" },
+            { series: "p_sp", name: "シールぺったんチアホワイトブルー", stars: 4, image: "https://aipri.jp/card/img/special/OP-025_O.webp" },
+            { series: "p_gummy", name: "ビーチマリンスカイ", stars: 3, image: "https://aipri.jp/card/img/gumi/OG2-007_O.webp" },
+            { series: "p_sp", name: "きらめきティアラリボン", stars: 1, image: "https://aipri.jp/card/img/special/OP-024_O.webp" },
+            { series: "p_gummy", name: "ビーチマリンスカイ", stars: 3, image: "https://aipri.jp/card/img/gumi/OG2-008_O.webp" },
+            { series: "p_sp", name: "シナモロール なかよしドリーム", stars: 1, image: "https://aipri.jp/card/img/special/OTOY-019_O.webp" },
+            { series: "p_gummy", name: "ふわもこかいじゅう", stars: 3, image: "https://aipri.jp/card/img/gumi/OG2-009_O.webp" },
+            { series: "p_sp", name: "ハローキティ なかよしラブリー", stars: 1, image: "https://aipri.jp/card/img/special/OTOY-018_O.webp" },
+            { series: "p_gummy", name: "ふわもこかいじゅう", stars: 3, image: "https://aipri.jp/card/img/gumi/OG2-010_O.webp" },
+            { series: "p_sp", name: "フォーチュおやすみ", stars: 1, image: "https://aipri.jp/card/img/special/OTOY-017_O.webp" },
+            { series: "p_gummy", name: "アカデミー", stars: 3, image: "https://aipri.jp/card/img/gumi/OG2-011_O.webp" },
+            { series: "p_sp", name: "フォーチュおやすみ", stars: 1, image: "https://aipri.jp/card/img/special/OTOY-016_O.webp" },
+            { series: "p_gummy", name: "アカデミー", stars: 3, image: "https://aipri.jp/card/img/gumi/OG2-012_O.webp" },
+            { series: "p_sp", name: "きらめきティアラリボン", stars: 1, image: "https://aipri.jp/card/img/special/OTOY-014_O.webp" },
+            { series: "p_gummy", name: "エンジェルアイス", stars: 3, image: "https://aipri.jp/card/img/gumi/OG2-013_O.webp" },
+            { series: "p_sp", name: "おねがいパティシエール ハローキティ", stars: 1, image: "https://aipri.jp/card/img/special/OP-033_O.webp" },
+            { series: "p_gummy", name: "エンジェルアイス", stars: 3, image: "https://aipri.jp/card/img/gumi/OG2-014_O.webp" },
+            { series: "p_sp", name: "おねがいパティシエール ポムポムプリン", stars: 1, image: "https://aipri.jp/card/img/special/OP-032_O.webp" },
+            { series: "p_gummy", name: "リボンバレリーナオーロラピンク", stars: 4, image: "https://aipri.jp/card/img/gumi/OG1-001_O.webp" },
+            { series: "p_sp", name: "やきたてクッキーいちごミルク", stars: 1, image: "https://aipri.jp/card/img/special/OP-021_O.webp" },
+            { series: "p_gummy", name: "リボンバレリーナオーロラピンク", stars: 4, image: "https://aipri.jp/card/img/gumi/OG1-002_O.webp" },
+            { series: "p_sp", name: "すきすきハートバズリウム", stars: 1, image: "https://aipri.jp/card/img/special/OP-022_O.webp" },
+            { series: "p_gummy", name: "リボンバレリーナオーロラピンク", stars: 4, image: "https://aipri.jp/card/img/gumi/OG1-003_O.webp" },
+            { series: "p_sp", name: "ほしのゆうびんやさんイエロー", stars: 1, image: "https://aipri.jp/card/img/special/OP-015_O.webp" },
+            { series: "p_gummy", name: "すきすきハートバズリウムパープル", stars: 4, image: "https://aipri.jp/card/img/gumi/OG1-005_O.webp" },
+            { series: "p_sp", name: "ラブリーマーガレットイエロー", stars: 1, image: "https://aipri.jp/card/img/special/OP-020_O.webp" },
+            { series: "p_gummy", name: "ブルーソーダ", stars: 3, image: "https://aipri.jp/card/img/gumi/OG1-006_O.webp" },
+            { series: "p_sp", name: "トキメキトゥインクルグリーン", stars: 4, image: "https://aipri.jp/card/img/special/OP-018_O.webp" },
+            { series: "p_gummy", name: "ブルーソーダ", stars: 3, image: "https://aipri.jp/card/img/gumi/OG1-007_O.webp" },
+            { series: "p_sp", name: "すきのクリスタルいのりピンク", stars: 1, image: "https://aipri.jp/card/img/special/OP-014_O.webp" },
+            { series: "p_gummy", name: "ブルーソーダ", stars: 3, image: "https://aipri.jp/card/img/gumi/OG1-008_O.webp" },
+            { series: "p_sp", name: "プリズムハートパープル", stars: 1, image: "https://aipri.jp/card/img/special/OTOY-015_O.webp" },
+            { series: "p_gummy", name: "いたずらモンスター", stars: 3, image: "https://aipri.jp/card/img/gumi/OG1-009_O.webp" },
+            { series: "p_sp", name: "リボンアイドルパステル", stars: 1, image: "https://aipri.jp/card/img/special/OTOY-005_O.webp" },
+            { series: "p_gummy", name: "いたずらモンスター", stars: 3, image: "https://aipri.jp/card/img/gumi/OG1-010_O.webp" },
+            { series: "p_sp", name: "リボンアイドルパステル", stars: 1, image: "https://aipri.jp/card/img/special/OTOY-004_O.webp" },
+            { series: "p_milfy", name: "きらきらオーシャンドルフィン", stars: 4, image: "https://aipri.jp/card/img/millefeui/OTOY-020_O.webp" },
+            { series: "p_sp", name: "アイプリゆめゆめブルー", stars: 1, image: "https://aipri.jp/card/img/special/OTOY-003_O.webp" },
+            { series: "p_milfy", name: "オーシャンコスメイエロー", stars: 3, image: "https://aipri.jp/card/img/millefeui/OTOY-024_O.webp" },
+            { series: "p_sp", name: "アイプリすきすきレッド", stars: 1, image: "https://aipri.jp/card/img/special/OTOY-002_O.webp" },
+            { series: "p_milfy", name: "フラワーオーバーパープル", stars: 3, image: "https://aipri.jp/card/img/millefeui/OTOY-026_O.webp" },
+            { series: "p_sp", name: "プリズムハートブルー", stars: 1, image: "https://aipri.jp/card/img/special/OTOY-001_O.webp" },
+            { series: "p_gummy", name: "ローズプリンス", stars: 3, image: "https://aipri.jp/card/img/gumi/OG1-012_O.webp" },
+            { series: "p_sp", name: "プリズムハートピンク", stars: 1, image: "https://aipri.jp/card/img/special/OTOY-000_O.webp" },
+            { series: "p_milfy", name: "ふわふわキャットレッド", stars: 4, image: "https://aipri.jp/card/img/millefeui/OTOY-022_O.webp" },
+            { series: "p_gummy", name: "フラワーブーケオレンジ", stars: 4, image: "https://aipri.jp/card/img/gumi/OG2-001_O.webp" },
+            { series: "p_milfy", name: "にゃんにゃんロリータブルー", stars: 3, image: "https://aipri.jp/card/img/millefeui/OTOY-010_O.webp" },
+            { series: "p_gummy", name: "フラワーブーケオレンジ", stars: 4, image: "https://aipri.jp/card/img/gumi/OG2-002_O.webp" },
+            { series: "p_milfy", name: "フラワーエプロングリーン", stars: 3, image: "https://aipri.jp/card/img/millefeui/OTOY-009_O.webp" },
+            { series: "p_gummy", name: "フラワーブーケオレンジ", stars: 4, image: "https://aipri.jp/card/img/gumi/OG2-003_O.webp" },
+            { series: "p_milfy", name: "こんぺいとうファンシー", stars: 3, image: "https://aipri.jp/card/img/millefeui/OTOY-027_O.webp" },
+            { series: "p_milfy", name: "ロッキンスターオレンジ", stars: 3, image: "https://aipri.jp/card/img/millefeui/OTOY-025_O.webp" },
+            { series: "p_milfy", name: "ハピネスバタフライ", stars: 4, image: "https://aipri.jp/card/img/millefeui/OTOY-007_O.webp" },
+            { series: "p_milfy", name: "うさぎぬいぐるみオレンジ", stars: 3, image: "https://aipri.jp/card/img/millefeui/OTOY-011_O.webp" },
+            { series: "p_milfy", name: "ブリティッシュジェントルクール", stars: 3, image: "https://aipri.jp/card/img/millefeui/OTOY-023_O.webp" },
+            { series: "p_gummy", name: "ローズプリンス", stars: 3, image: "https://aipri.jp/card/img/gumi/OG1-011_O.webp" },
+            { series: "p_milfy", name: "アニマルロックミント", stars: 4, image: "https://aipri.jp/card/img/millefeui/OTOY-008_O.webp" },
+            { series: "p_milfy", name: "きらきらオーシャンペンギン", stars: 4, image: "https://aipri.jp/card/img/millefeui/OTOY-021_O.webp" },
+            { series: "p_gummy", name: "リトルプリンセス", stars: 3, image: "https://aipri.jp/card/img/gumi/OG1-014_O.webp" },
+            { series: "p_milfy", name: "アイプリバースフューチャースクールクールパープル", stars: 3, image: "https://aipri.jp/card/img/millefeui/OTOY-013_O.webp" },
+            { series: "p_milfy", name: "ハピネスキューピッド", stars: 4, image: "https://aipri.jp/card/img/millefeui/OTOY-006_O.webp" },
+            { series: "p_milfy", name: "レディーフライトピンク", stars: 3, image: "https://aipri.jp/card/img/millefeui/OTOY-012_O.webp" },
+            { series: "p_gummy", name: "リトルプリンセス", stars: 3, image: "https://aipri.jp/card/img/gumi/OG1-013_O.webp" }
+        ];
+
+        // 데이터를 시리즈별로 자동 분류
+        const cardData = {};
+        seriesOrder.forEach(key => cardData[key] = []);
+
+        allNotionCards.forEach(card => {
+            if(cardData[card.series]) {
+                cardData[card.series].push(card);
+            }
+        });
+
+        let currentSeries = 'p1';
+        let inventory = [];
+
+        function openSeriesModal() {
+            const listEl = document.getElementById('series-list');
+            listEl.innerHTML = ''; 
+            seriesOrder.forEach(key => {
+                const item = document.createElement('div');
+                item.className = 'series-item' + (currentSeries === key ? ' active' : '');
+                item.innerText = seriesNames[key];
+                item.onclick = () => selectSeries(key);
+                listEl.appendChild(item);
+            });
+            document.getElementById('series-modal').style.display = 'flex';
+        }
+
+        function selectSeries(key) {
+            currentSeries = key;
+            document.getElementById('series-bar').innerText = `현재 뽑기: [${seriesNames[currentSeries]}] ▼`;
+            document.getElementById('result-screen').innerHTML = '<p style="color: #999; width: 100%;">시리즈가 변경되었습니다. 카드를 뽑아보세요!</p>';
+            closeModal('series-modal');
+        }
+
+        function drawCard(times) {
+            const resultScreen = document.getElementById('result-screen');
+            resultScreen.innerHTML = ''; 
+            
+            const currentPool = cardData[currentSeries];
+
+            if (!currentPool || currentPool.length === 0) {
+                resultScreen.innerHTML = '<p style="color: red; width: 100%;">이 시리즈는 아직 카드가 등록되지 않았습니다.</p>';
+                return;
+            }
+
+            for(let i = 0; i < times; i++) {
+                const randomIndex = Math.floor(Math.random() * currentPool.length);
+                const pulledCard = currentPool[randomIndex];
+                
+                const imageSrc = (pulledCard.image && pulledCard.image !== "") 
+                    ? pulledCard.image 
+                    : `https://via.placeholder.com/120x180/eeeeee/999999?text=${encodeURIComponent(pulledCard.name)}`;
+                
+                inventory.push({
+                    name: pulledCard.name,
+                    stars: pulledCard.stars,
+                    seriesName: seriesNames[currentSeries],
+                    image: imageSrc 
+                });
+
+                const cardEl = document.createElement('div');
+                cardEl.className = `card stars-${pulledCard.stars}`;
+                cardEl.innerHTML = `<img src="${imageSrc}" class="card-image" alt="${pulledCard.name}">`;
+                
+                resultScreen.appendChild(cardEl);
+            }
+        }
+
+        function showInventory() {
+            document.getElementById('inventory-modal').style.display = 'flex';
+            renderInventory('latest');
+        }
+
+        function renderInventory(sortType) {
+            document.getElementById('btn-sort-latest').className = 'sort-btn' + (sortType === 'latest' ? ' active' : '');
+            document.getElementById('btn-sort-rarity').className = 'sort-btn' + (sortType === 'rarity' ? ' active' : '');
+
+            const listEl = document.getElementById('inventory-list');
+            listEl.innerHTML = '';
+            
+            if (inventory.length === 0) {
+                listEl.innerHTML = '<p style="grid-column: 1 / -1; text-align: center; color: #666;">아직 뽑은 카드가 없습니다.</p>';
+                return;
+            }
+
+            let displayArray = [...inventory];
+            
+            if (sortType === 'latest') {
+                displayArray.reverse(); 
+            } else if (sortType === 'rarity') {
+                displayArray.sort((a, b) => b.stars - a.stars); 
+            }
+
+            displayArray.forEach(card => {
+                const item = document.createElement('div');
+                item.className = `inventory-item stars-${card.stars}`;
+                item.innerHTML = `<img src="${card.image}" class="card-image" alt="${card.name}">`;
+                
+                if(card.stars >= 4) {
+                    item.style.borderColor = '#ff6b9d';
+                } else if(card.stars === 3) {
+                    item.style.borderColor = 'gold';
+                } else if(card.stars === 1) {
+                    item.style.borderColor = '#cd7f32';
+                }
+                
+                listEl.appendChild(item);
+            });
+        }
+
+        function showResetConfirm() { document.getElementById('reset-modal').style.display = 'flex'; }
+        
+        function executeReset() {
+            inventory = [];
+            document.getElementById('result-screen').innerHTML = '<p style="color: #999; width: 100%;">목록이 리셋되었습니다.</p>';
+            closeModal('reset-modal');
+        }
+        
+        function closeModal(modalId) { document.getElementById(modalId).style.display = 'none'; }
+    </script>
+</body>
+</html>
